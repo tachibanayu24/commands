@@ -16,3 +16,11 @@ $ echo $PATH
 
 $ chmod 755 {Any scripts}
 ```
+
+# Commands
+
+| Command | Description |
+| --- | --- |
+| `ip` | Show global and local IP, and copy the local IP |
+| `retry` | Retry a command until it succeeds |
+| `genpw` | Generate a random password and copy it (`genpw -h` for options) |

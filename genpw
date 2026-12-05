@@ -1,0 +1,115 @@
+#!/bin/zsh
+
+# Generate a random password and copy it to the clipboard.
+# Default: 14 chars mixing upper, lower, digit and symbol.
+
+export LC_ALL=C
+
+DEFAULT_LENGTH=14
+DEFAULT_SYMBOLS='!@#$%*-_'
+MAX_LENGTH=128
+
+usage() {
+  cat <<EOF
+Usage: genpw [-s] [-l LENGTH] [-S SYMBOLS] [-p] [LENGTH]
+
+  -s, --simple          Letters and digits only (no symbols)
+  -l, --length LENGTH   Password length (default: $DEFAULT_LENGTH)
+  -S, --symbols CHARS   Symbols to pick from (default: $DEFAULT_SYMBOLS)
+  -p, --print           Also print the password
+  -h, --help            Show this help
+
+The password is copied to the clipboard. It always starts with a letter,
+contains every enabled character class, and never repeats the same
+character 3 times in a row.
+
+Examples:
+  genpw            14 chars with symbols
+  genpw -s         14 chars, letters and digits only
+  genpw -s 8       8 chars, letters and digits only
+  genpw -l 20      20 chars with symbols
+  genpw -S '-_'    only - and _ as symbols
+EOF
+}
+
+fail() {
+  echo "\033[31mERROR: $1\033[m" >&2
+  exit 1
+}
+
+zparseopts -D -E -F -- \
+  s=opt_simple -simple=opt_simple \
+  l:=opt_length -length:=opt_length \
+  S:=opt_symbols -symbols:=opt_symbols \
+  p=opt_print -print=opt_print \
+  h=opt_help -help=opt_help 2>/dev/null || { usage >&2; exit 1 }
+
+if [ -n "$opt_help" ]; then
+  usage
+  exit 0
+fi
+
+[ "$1" = "--" ] && shift
+[ $# -gt 1 ] && { usage >&2; exit 1 }
+
+# "--length=16" arrives as "=16"
+length=${${opt_length[-1]:-${1:-$DEFAULT_LENGTH}}#=}
+symbols=${${opt_symbols[-1]-$DEFAULT_SYMBOLS}#=}
+[ -n "$opt_simple" ] && symbols=""
+
+if [ -n "$opt_symbols" ] && [ -z "$opt_simple" ]; then
+  [[ "$symbols" =~ '^[[:punct:]]+$' ]] || fail "--symbols accepts ASCII symbols only"
+fi
+
+classes=3
+[ -n "$symbols" ] && classes=4
+
+[[ "$length" =~ '^[0-9]+$' ]] || fail "length must be a number"
+(( length >= classes )) || fail "length must be at least $classes"
+(( length <= MAX_LENGTH )) || fail "length must be at most $MAX_LENGTH"
+
+chars=(${(s::):-ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789$symbols})
+chars=(${(u)chars})
+count=${#chars}
+# Drop bytes above this to keep every character equally likely
+limit=$(( 256 - 256 % count ))
+
+generate() {
+  local out="" byte
+  while (( ${#out} < length )); do
+    for byte in $(od -An -v -tu1 -N64 /dev/urandom); do
+      (( byte < limit )) || continue
+      out+=${chars[byte % count + 1]}
+      (( ${#out} == length )) && break
+    done
+  done
+  password=$out
+}
+
+is_valid() {
+  [[ "$password" == [A-Za-z]* ]] || return 1
+  [[ "$password" == *[A-Z]* && "$password" == *[a-z]* && "$password" == *[0-9]* ]] || return 1
+  if [ -n "$symbols" ]; then
+    [[ "$password" == *[^A-Za-z0-9]* ]] || return 1
+  fi
+  local i
+  for (( i = 3; i <= length; i++ )); do
+    [[ "$password[i]" == "$password[i-1]" && "$password[i]" == "$password[i-2]" ]] && return 1
+  done
+  return 0
+}
+
+generate
+until is_valid; do
+  generate
+done
+
+printf '%s' "$password" | pbcopy || fail "pbcopy failed"
+
+kinds="upper, lower, digit"
+[ -n "$symbols" ] && kinds="$kinds, symbol"
+
+echo "\033[32mCopied\033[m: $length chars ($kinds)"
+[ -n "$opt_print" ] && echo "$password"
+
+exit 0
