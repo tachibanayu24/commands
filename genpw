@@ -6,7 +6,8 @@
 export LC_ALL=C
 
 DEFAULT_LENGTH=14
-DEFAULT_SYMBOLS='!@#$%*-_'
+# Only symbols that strict sites rarely reject: no shell, SQL, HTML or URL special characters
+DEFAULT_SYMBOLS='!#@-_.'
 MAX_LENGTH=128
 
 usage() {
